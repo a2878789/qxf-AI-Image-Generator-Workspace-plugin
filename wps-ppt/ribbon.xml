@@ -1,0 +1,19 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
+  <ribbon startFromScratch="false">
+    <tabs>
+      <tab id="tabAIStudio" label="AI 生图工作台">
+        <group id="grpAIStudioMain" label="AI 视觉创作">
+          <button
+            id="btnOpenAIStudio"
+            label="打开 AI 工作台"
+            onAction="OnOpenAIStudio"
+            size="large"
+            imageMso="PictureInsertFromFile"
+            getEnabled="OnGetEnabled"
+            getVisible="OnGetVisible"
+          />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

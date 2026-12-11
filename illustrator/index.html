@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI 生图工作台</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="lib/CSInterface.js"></script>
+  <script src="theme.js"></script>
+</head>
+<body>
+  <div class="app">
+    <!-- 顶部品牌栏与当前文档徽章 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-dot"></span>
+        <span class="brand-title">AI Studio</span>
+        <button id="docBadge" class="doc-pill" type="button" title="点击同步当前激活 AI 文档的独立历史">未打开文档</button>
+      </div>
+      <div class="topbar-right">
+        <select id="sessionSelect" class="session-select" title="切换已保存的历史文档记录"></select>
+        <button id="btnClearChat" class="btn-icon" type="button" title="清空当前文档对话">新对话</button>
+      </div>
+    </header>
+
+    <!-- 顶部分段式主导航（对话 / 技能库 / 提示词 / 设置） -->
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-view="chat" type="button">对话</button>
+      <button class="nav-tab" data-view="skills" type="button">技能库 <span id="navSkillCount" class="nav-count">30</span></button>
+      <button class="nav-tab" data-view="prompts" type="button">提示词 <span id="navPromptCount" class="nav-count">36</span></button>
+      <button class="nav-tab" data-view="settings" type="button">设置</button>
+    </nav>
+
+    <!-- 新版本提醒横幅（每天首次启动自动检查；只提醒，不强制更新） -->
+    <div id="updateBanner" class="update-banner hidden" role="status">
+      <div class="update-banner-text">
+        <div id="updateBannerTitle" class="update-banner-title">发现新版本</div>
+        <div id="updateBannerNotes" class="update-banner-notes"></div>
+      </div>
+      <div class="update-banner-actions">
+        <button id="btnDoUpdate" class="btn-mini-primary" type="button">下载新版</button>
+        <button id="btnDismissUpdate" class="btn-mini" type="button">稍后</button>
+      </div>
+    </div>
+
+    <!-- ================= 视图 1：对话工作台 ================= -->
+    <section id="view-chat" class="view-pane active">
+      <main id="chatList" class="chat-list">
+        <div class="empty-state">
+          <div class="empty-title">开始创作或局部改图</div>
+          <div class="empty-desc">
+            直接输入提示词生成，或到顶部「技能库」挑选 30 种预设工作流；局部修改可点下方「红笔标注」圈出区域后回传。
+          </div>
+        </div>
+      </main>
+
+      <!-- 仅在激活某个 Skill 时出现的一行紧凑状态条（默认不占位） -->
+      <div id="activeSkillBar" class="active-skill-bar hidden">
+        <div class="active-skill-left">
+          <span class="skill-dot"></span>
+          <span id="activeSkillName" class="active-skill-name">红框局部改图</span>
+        </div>
+        <button id="btnClearSkill" class="btn-link" type="button">取消技能</button>
+      </div>
+
+      <!-- 多参考图预览条（支持上传本地图 + 抓当前图层 + 抓画布/选区组合） -->
+      <div id="refTray" class="ref-tray hidden">
+        <div class="ref-tray-header">
+          <span id="refTrayCount" class="ref-tray-title">已添加参考图 (0)</span>
+          <button id="btnClearRefs" class="btn-link" type="button">清空全部</button>
+        </div>
+        <div id="refTrayList" class="ref-tray-list"></div>
+      </div>
+
+      <!-- 极简底部创作区 -->
+      <footer class="composer">
+        <div class="composer-tools-grid">
+          <div class="composer-tools">
+            <button id="btnUploadRef" class="tool-btn tool-btn-ref" type="button" title="从电脑上传一张或多张参考图">上传参考图</button>
+            <button id="btnCaptureLayer" class="tool-btn tool-btn-ref" type="button" title="抓取当前选中的 AI 图层作为参考图">抓当前图层</button>
+            <button id="btnCaptureFull" class="tool-btn" type="button" title="抓取当前激活画板（含红笔标注）">抓画布</button>
+          </div>
+          <div class="composer-tools">
+            <button id="btnRedAnnot" class="tool-btn tool-btn-red" type="button" title="一键新建 AI_Annotation 图层并切换鲜红画笔">红笔标注</button>
+            <button id="btnCaptureSelection" class="tool-btn" type="button" title="仅抓取当前选中对象，贴回时自动按原坐标对齐并建立剪切蒙版">抓选区</button>
+            <button id="btnOneClickHd" class="tool-btn tool-btn-hd" type="button" title="有选区则高清重绘选区并原位贴回，无选区则整图最高质量高清输出">一键高清</button>
+          </div>
+        </div>
+        <textarea
+          id="promptInput"
+          rows="3"
+          aria-label="生图指令"
+          placeholder="描述你想生成或修改的画面…"
+          title="Ctrl/Cmd + Enter 发送"
+        ></textarea>
+        <div id="genParamBar" class="param-bar hidden"></div>
+        <div class="composer-footer">
+          <div class="quick-model-group">
+            <select id="quickModelSelect" class="quick-model-select" title="选择生成模型（来自 API 拉取列表）">
+              <option value="">点右侧 ↻ 拉取模型</option>
+            </select>
+            <button id="btnQuickRefreshModels" class="btn-icon-mini" type="button" title="从 API 拉取最新模型列表">↻</button>
+          </div>
+          <div class="send-group">
+            <button id="btnAbort" class="btn-danger hidden" type="button">中止</button>
+            <button id="btnSend" class="btn-primary" type="button">发送生成</button>
+          </div>
+        </div>
+        <div id="statusText" class="status-text status-line">就绪</div>
+      </footer>
+    </section>
+
+    <!-- ================= 视图 2：技能库（30+ 预设工作流） ================= -->
+    <section id="view-skills" class="view-pane hidden">
+      <div class="library-toolbar">
+        <input id="skillSearch" class="search-input" type="text" aria-label="搜索技能" placeholder="搜索技能，例如换背景" />
+        <div class="toolbar-actions">
+          <button id="btnToggleAddSkill" class="btn-secondary" type="button">+ 新建</button>
+          <button id="btnSyncRemoteSkills" class="btn-secondary" type="button" title="从云端同步最新技能库与提示词库">同步</button>
+          <button id="btnSyncJsonSkills" class="btn-secondary" type="button">导入/导出</button>
+          <button id="btnResetSkills" class="btn-ghost" type="button">重置</button>
+        </div>
+      </div>
+
+      <div class="library-scroll">
+        <div id="skillCatBar" class="filter-pills"></div>
+
+        <!-- 折叠式新建 Skill 表单 -->
+        <div id="addSkillForm" class="sub-card hidden">
+          <div class="field-row">
+            <input id="newSkillName" type="text" placeholder="技能名称（如：精修首饰高光）" />
+            <select id="newSkillCategory">
+              <option value="局部精修">局部精修</option>
+              <option value="电商产品">电商产品</option>
+              <option value="人像时尚">人像时尚</option>
+              <option value="平面海报">平面海报</option>
+              <option value="质感风格">质感风格</option>
+              <option value="画面重构">画面重构</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <select id="newSkillCapture">
+              <option value="full">自动抓画布(含标注)</option>
+              <option value="selection">自动抓选区(原位羽化)</option>
+              <option value="none">纯文生图</option>
+            </select>
+            <input id="newSkillTemplate" type="text" placeholder="输入框预填模板（可选）" />
+          </div>
+          <input id="newSkillSystem" type="text" placeholder="系统级专业约束词（发送时自动拼接）" />
+          <div class="card-footer">
+            <button id="btnCancelAddSkill" class="btn-ghost" type="button">取消</button>
+            <button id="btnSaveNewSkill" class="btn-primary" type="button">保存技能</button>
+          </div>
+        </div>
+
+        <div id="skillToast" class="toast-bar hidden"></div>
+        <div id="skillsCardList" class="library-list"></div>
+      </div>
+    </section>
+
+    <!-- ================= 视图 3：提示词库（36+ 分类词条） ================= -->
+    <section id="view-prompts" class="view-pane hidden">
+      <div class="library-toolbar">
+        <input id="promptSearch" class="search-input" type="text" aria-label="搜索提示词" placeholder="搜索提示词，例如棚拍" />
+        <div class="toolbar-actions">
+          <button id="btnToggleAddPrompt" class="btn-secondary" type="button">+ 新建</button>
+          <button id="btnSyncRemotePrompts" class="btn-secondary" type="button" title="从云端同步最新技能库与提示词库">同步</button>
+          <button id="btnSyncJsonPrompts" class="btn-secondary" type="button">导入/导出</button>
+          <button id="btnResetPrompts" class="btn-ghost" type="button">重置</button>
+        </div>
+      </div>
+
+      <div class="library-scroll">
+        <div id="promptCatBar" class="filter-pills"></div>
+
+        <!-- 折叠式新建提示词表单 -->
+        <div id="addPromptForm" class="sub-card hidden">
+          <div class="field-row">
+            <input id="newPromptLabel" type="text" placeholder="短标签名（如：丝绸光泽）" />
+            <select id="newPromptCategory">
+              <option value="商业摄影">商业摄影</option>
+              <option value="光影氛围">光影氛围</option>
+              <option value="材质纹理">材质纹理</option>
+              <option value="艺术风格">艺术风格</option>
+              <option value="构图镜头">构图镜头</option>
+              <option value="改图约束">改图约束</option>
+              <option value="我的收藏">我的收藏</option>
+            </select>
+          </div>
+          <input id="newPromptText" type="text" placeholder="完整提示词内容..." />
+          <div class="card-footer">
+            <button id="btnCancelAddPrompt" class="btn-ghost" type="button">取消</button>
+            <button id="btnSaveNewPrompt" class="btn-primary" type="button">保存词条</button>
+          </div>
+        </div>
+
+        <div id="promptToast" class="toast-bar hidden">已追加到对话输入框</div>
+        <div id="promptCardList" class="library-list"></div>
+      </div>
+    </section>
+
+    <!-- ================= 视图 4：设置 ================= -->
+    <section id="view-settings" class="view-pane hidden">
+      <div class="settings-scroll">
+        <div class="settings-card">
+          <div class="section-label">API 网关连接</div>
+          <div class="prov-tabs" role="tablist">
+            <button id="provTabPreset" class="prov-tab active" type="button">预设平台</button>
+            <button id="provTabCustom" class="prov-tab" type="button">自定义 API</button>
+          </div>
+
+          <div id="panePreset" class="hidden" class="prov-pane">
+            <div class="field">
+              <label>网络线路（按你当前的网络选择，Key 三条线路通用）</label>
+              <div id="PresetLineSeg" class="seg"></div>
+              <div id="PresetLineHint" class="hint-text"></div>
+            </div>
+            <div class="field">
+              <label for="PresetKey">API Key</label>
+              <div class="field-row">
+                <input id="PresetKey" type="password" placeholder="粘贴 预设平台的 sk-... Key" />
+                <button id="btnOpenPresetWeb" class="btn-secondary" type="button">打开网页版 ↗</button>
+              </div>
+              <div class="hint-text">还没有 Key？点「打开网页版」，按所选线路打开 预设平台网页版申请。</div>
+            </div>
+            <div class="field">
+              <label for="PresetModel">生图模型</label>
+              <select id="PresetModel"></select>
+              <div id="PresetModelDesc" class="hint-text"></div>
+            </div>
+            <div class="field">
+              <label>生图参数（只列出该模型支持的取值；对话页也可随时切换）</label>
+              <div id="PresetParamBox" class="param-bar param-bar-settings"></div>
+            </div>
+            <div class="hint-text">接口地址与协议已按平台自动配置，无需手动填写。</div>
+          </div>
+
+          <div id="paneCustom" class="prov-pane hidden">
+            <div class="field">
+              <label for="apiBaseUrl">Base URL（无需写末尾路径）</label>
+              <input id="apiBaseUrl" type="text" value="" placeholder="https://api.openai.com/v1" />
+            </div>
+            <div class="field">
+              <label for="apiKey">API Key (Bearer Token)</label>
+              <input id="apiKey" type="password" placeholder="粘贴你的 sk-... Key" />
+            </div>
+            <div class="field">
+              <label for="modelName">模型名称（拉取时只列出生图模型）</label>
+              <div class="field-row">
+                <input id="modelName" type="text" placeholder="例如 gpt-image-1" />
+                <button id="btnFetchModels" class="btn-secondary" type="button">拉取模型</button>
+              </div>
+              <select id="modelSelect" class="hidden" style="margin-top: 6px;"></select>
+            </div>
+            <div class="field">
+              <label for="apiMode">接口协议模式</label>
+              <select id="apiMode">
+                <option value="openai_images">OpenAI Images (/generations &amp; /edits)</option>
+                <option value="openai_responses">OpenAI Responses (/responses)</option>
+                <option value="openai_chat">OpenAI Chat (/chat/completions)</option>
+                <option value="gemini_native">Google Gemini 原生接口 (AI Studio)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>生图参数（可增删选项，添加时自动检查是否合法；对话页下拉直接选用）</label>
+              <div id="customParamEditor"></div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>连接诊断</label>
+            <div class="field-row">
+              <button id="btnNetDiag" class="btn-secondary" type="button">检测网关连接</button>
+              <button id="btnOpenLocalNet" class="btn-secondary" type="button">打开「本地网络」权限设置</button>
+            </div>
+            <div id="netDiagResult" class="diag-box hidden"></div>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">生成与画布交互偏好</div>
+          <div class="field-row">
+            <div class="field">
+              <label for="imageCount">单次出图数 (抽卡)</label>
+              <select id="imageCount">
+                <option value="1">1 张（单图直出）</option>
+                <option value="2">2 张（候选挑选）</option>
+                <option value="4">4 张（多图抽卡）</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="featherPx">选区贴回羽化 (px)</label>
+              <input id="featherPx" type="number" value="6" min="0" max="60" />
+            </div>
+            <div class="field">
+              <label for="maxCaptureSize">回传最大边长 (px)</label>
+              <input id="maxCaptureSize" type="number" value="1536" min="256" max="4096" />
+            </div>
+          </div>
+          <div class="toggle-row">
+            <input id="autoInsertLayer" type="checkbox" checked />
+            <span>单图生成后自动置入新图层</span>
+          </div>
+          <div class="toggle-row">
+            <input id="autoHideAnnotation" type="checkbox" checked />
+            <span>置入新图层后自动隐藏红笔标注层</span>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">一键高清输出设置</div>
+          <div class="field">
+            <label for="hdModelName">高清专用模型（留空则沿用上方当前模型）</label>
+            <input id="hdModelName" class="custom-only" type="text" placeholder="留空默认用当前模型，也可指定更强模型" />
+            <select id="hdModelSelect" class="hidden" style="margin-top: 6px;"></select>
+          </div>
+          <div class="hint-text Preset-only">预设平台：一键高清自动使用该模型的最高质量 / 最高分辨率，并匹配原图比例。</div>
+          <div class="field-row custom-only">
+            <div class="field">
+              <label for="hdQuality">最高质量参数 (quality)</label>
+              <select id="hdQuality">
+                <option value="high">high（最高质量）</option>
+                <option value="auto">不传 / 自动 (auto)</option>
+                <option value="medium">medium（均衡）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="hdSize">高清输出尺寸</label>
+              <select id="hdSize">
+                <option value="match_ratio">智能匹配画布比例</option>
+                <option value="1536x1024">1536x1024 (高清横图)</option>
+                <option value="1024x1536">1024x1536 (高清竖图)</option>
+                <option value="1024x1024">1024x1024 (高清方图)</option>
+                <option value="auto">模型自动 (auto)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">聊天与生图记录存储位置</div>
+          <div class="toggle-row">
+            <input id="enableHistorySave" type="checkbox" checked />
+            <span>自动保存聊天记录与生成的图片到本地文件夹</span>
+          </div>
+          <div class="field">
+            <label>当前保存目录（历史记录存为 history.json，图片存放在 images/ 子目录）</label>
+            <div id="historyPathDisplay" class="path-box">读取中...</div>
+          </div>
+          <div class="field-row">
+            <button id="btnPickHistoryDir" class="btn-secondary" type="button" style="flex: 1;">选择保存目录</button>
+            <button id="btnResetHistoryDir" class="btn-ghost" type="button">恢复默认</button>
+            <button id="btnWipeHistory" class="btn-ghost" type="button" style="color: var(--c-f89c9c);">清空记录</button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">界面外观</div>
+          <div class="field">
+            <label for="themeMode">主题</label>
+            <select id="themeMode">
+              <option value="auto">跟随 Illustrator 界面颜色</option>
+              <option value="light">明亮</option>
+              <option value="dark">暗黑</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">技能库与提示词云端同步</div>
+          <div id="presetSyncStatusHint" class="hint-text" role="status">尚未从云端同步（默认使用内置库）</div>
+          <div class="toggle-row">
+            <input id="autoSyncPresets" type="checkbox" checked />
+            <span>启动时自动同步最新技能与提示词（保留本地自建与收藏）</span>
+          </div>
+          <div class="field">
+            <label for="presetSyncUrl">云端同步地址（留空默认跟随更新服务器）</label>
+            <input id="presetSyncUrl" type="text" placeholder="https://example.com/presets-library.json" />
+          </div>
+          <div class="field">
+            <label for="presetSyncToken">访问令牌（可选，仅私有 Git 仓库直连需要）</label>
+            <input id="presetSyncToken" type="password" placeholder="使用内网分发站或公开地址时留空即可" />
+          </div>
+          <div class="field-row">
+            <button id="btnSyncPresetsNow" class="btn-secondary" type="button">立即同步</button>
+            <button id="btnResetPresetSyncUrl" class="btn-ghost" type="button">恢复默认地址</button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label">版本与更新</div>
+          <div>
+            <div id="updateCurrentVer" class="hint-text"></div>
+            <div id="updateStatusHint" class="hint-text" role="status"></div>
+          </div>
+          <div class="field">
+            <label for="updateHubUrl">更新服务器（内网分发站地址）</label>
+            <input id="updateHubUrl" type="text" placeholder="https://example.com/updates" />
+          </div>
+          <div class="field">
+            <label for="updateChannel">更新通道</label>
+            <select id="updateChannel">
+              <option value="auto">自动（跟随当前版本）</option>
+              <option value="stable">稳定版</option>
+              <option value="beta">测试版（抢先体验，可能不稳定）</option>
+            </select>
+          </div>
+          <div class="toggle-row">
+            <input id="autoCheckUpdate" type="checkbox" checked />
+            <span>每天首次启动时自动检查更新（Illustrator 中仅提醒并跳转下载）</span>
+          </div>
+          <div class="field-row">
+            <button id="btnCheckUpdate" class="btn-secondary" type="button">立即检查更新</button>
+            <button id="btnOpenDownloadPage" class="btn-secondary" type="button">打不开？用浏览器下载</button>
+          </div>
+        </div>
+
+        <div class="settings-actions">
+          <button id="btnSaveSettings" class="btn-primary" type="button" style="width: 100%;">保存配置</button>
+          <div id="settingsHint" class="hint-center">配置仅保存在本机，不会上传或内置任何预设接口</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- JSON 导入/导出浮层 -->
+    <div id="jsonModal" class="modal-overlay hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span id="jsonModalTitle" class="modal-title">导入 / 导出 JSON</span>
+          <button id="btnCloseJsonModal" class="btn-ghost" type="button">关闭</button>
+        </div>
+        <textarea id="jsonSyncTextarea" rows="8" placeholder="复制此处 JSON 分享给团队，或粘贴团队 JSON 后点击导入覆盖..."></textarea>
+        <div class="modal-footer">
+          <span id="jsonSyncHint" class="hint-text">全选复制即可导出</span>
+          <button id="btnImportJson" class="btn-primary" type="button">导入覆盖</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="update-config.js"></script>
+  <script src="updater.js"></script>
+  <script src="api-profile.js"></script>
+  <script src="net-diag.js"></script>
+  <script src="presets.js"></script>
+  <script src="preset-sync.js"></script>
+  <script src="ai-bridge.js"></script>
+  <script src="index.js"></script>
+</body>
+</html>

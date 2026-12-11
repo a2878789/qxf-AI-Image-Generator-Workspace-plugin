@@ -1,0 +1,12 @@
+# 统一换行：仓库内保存 LF，工作区按平台检出
+* text=auto
+
+# macOS 可执行脚本必须是 LF，否则 shebang 失效
+*.command text eol=lf
+*.sh      text eol=lf
+*.py      text eol=lf
+
+# Windows 脚本用 CRLF
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+*.ps1     text eol=crlf
