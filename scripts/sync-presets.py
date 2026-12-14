@@ -146,7 +146,8 @@ def main() -> None:
         js_text = build_presets_js(skill_cats, skills, prompts)
         for d in PLUGIN_DIRS:
             target = ROOT / d / "presets.js"
-            target.write_text(js_text, encoding="utf-8", newline="\n")
+            with target.open("w", encoding="utf-8", newline="\n") as f:
+                f.write(js_text)
             print(f"  已同步 {target.relative_to(ROOT)}")
 
 
